@@ -1,0 +1,515 @@
+<?php
+
+// ============================================================================
+// 1. CLASS DEFINITIONS & OOP ARCHITECTURE
+// ============================================================================
+
+/**
+ * Represents an individual product in the shop.
+ * Covers Backlog Item 1: Product Catalogue
+ */
+class Product {
+    private int $id;
+    private string $name;
+    private float $price;
+    private int $stock;
+
+    public function __construct(int $id, string $name, float $price, int $stock) {
+        $this->id = $id;
+        $this->name = $name;
+        $this->price = $price;
+        $this->stock = $stock;
+    }
+
+    public function getId(): int { return $this->id; }
+    public function getName(): string { return $this->name; }
+    public function getPrice(): float { return $this->price; }
+    public function getStock(): int { return $this->stock; }
+
+    /**
+     * Backlog Item 14: Reduce stock after order confirmation
+     */
+    public function reduceStock(int $quantity): void {
+        $this->stock -= $quantity;
+    }
+}
+
+/**
+ * Base Customer Class
+ * Covers Backlog Item 8 & 10: Customer Discount System using Polymorphism
+ */
+class Customer {
+    protected string $name;
+    protected string $type = "Standard";
+
+    public function __construct(string $name) {
+        $this->name = $name;
+    }
+
+    public function getName(): string { return $this->name; }
+    public function getType(): string { return $this->type; }
+
+    // Standard customers receive 0% discount by default
+    public function calculateDiscount(float $total): float {
+        return 0.0;
+    }
+}
+
+/**
+ * Regular Customer (Inheritance) - Receives 5% Discount
+ */
+class RegularCustomer extends Customer {
+    public function __construct(string $name) {
+        parent::__construct($name);
+        $this->type = "Regular";
+    }
+
+    public function calculateDiscount(float $total): float {
+        return $total * 0.05; // 5% discount
+    }
+}
+
+/**
+ * VIP Customer (Inheritance) - Receives 15% Discount
+ */
+class VIPCustomer extends Customer {
+    public function __construct(string $name) {
+        parent::__construct($name);
+        $this->type = "VIP";
+    }
+
+    public function calculateDiscount(float $total): float {
+        return $total * 0.15; // 15% discount
+    }
+}
+
+/**
+ * Manages the Shopping Cart Items and Logic
+ * Covers Backlog Items 2, 3, 4, 5, 6, 7, 13, 15
+ */
+class Cart {
+    private array $items = []; // Structure: [product_id => ['product' => Product, 'quantity' => int]]
+
+    /**
+     * Backlog Item 2 & 3: Add Product & Stock Validation
+     */
+    public function addItem(Product $product, int $quantity): ?string {
+        if ($quantity <= 0) {
+            return "Quantity must be at least 1.";
+        }
+
+        $currentQtyInCart = $this->items[$product->getId()]['quantity'] ?? 0;
+        $requestedQty = $currentQtyInCart + $quantity;
+
+        if ($requestedQty > $product->getStock()) {
+            return "Cannot add {$quantity} unit(s). Requested total ({$requestedQty}) exceeds available stock ({$product->getStock()}).";
+        }
+
+        if (isset($this->items[$product->getId()])) {
+            $this->items[$product->getId()]['quantity'] += $quantity;
+        } else {
+            $this->items[$product->getId()] = [
+                'product' => $product,
+                'quantity' => $quantity
+            ];
+        }
+        return null;
+    }
+
+    /**
+     * Backlog Item 5: Update Cart Quantity
+     */
+    public function updateQuantity(int $productId, int $newQuantity): ?string {
+        if (!isset($this->items[$productId])) {
+            return "Item not found in cart.";
+        }
+
+        $product = $this->items[$productId]['product'];
+        if ($newQuantity > $product->getStock()) {
+            return "Cannot update quantity. Requested quantity ({$newQuantity}) exceeds stock ({$product->getStock()}).";
+        }
+
+        if ($newQuantity <= 0) {
+            $this->removeItem($productId);
+        } else {
+            $this->items[$productId]['quantity'] = $newQuantity;
+        }
+        return null;
+    }
+
+    /**
+     * Backlog Item 6: Remove Item from Cart
+     */
+    public function removeItem(int $productId): void {
+        unset($this->items[$productId]);
+    }
+
+    /**
+     * Backlog Item 4: Shopping Cart Display Data
+     */
+    public function getItems(): array {
+        return $this->items;
+    }
+
+    /**
+     * Backlog Item 7: Calculate Cart Total
+     */
+    public function calculateSubtotal(): float {
+        $subtotal = 0.0;
+        foreach ($this->items as $item) {
+            $subtotal += $item['product']->getPrice() * $item['quantity'];
+        }
+        return $subtotal;
+    }
+
+    /**
+     * Backlog Item 13: Prevent Empty Cart Checkout
+     */
+    public function isEmpty(): bool {
+        return empty($this->items);
+    }
+
+    public function clear(): void {
+        $this->items = [];
+    }
+}
+
+/**
+ * Handles Order Calculation and Receipt Generation
+ * Covers Backlog Items 9, 10, 11, 12
+ */
+class Order {
+    // Backlog Item 11: Required Class Constant for VAT
+    public const VAT_RATE = 0.16; // 16% VAT Rate
+
+    private Customer $customer;
+    private array $purchasedItems;
+    private float $subtotal;
+    private float $discountAmount;
+    private float $vatAmount;
+    private float $finalTotal;
+
+    public function __construct(Customer $customer, Cart $cart) {
+        $this->customer = $customer;
+        $this->purchasedItems = $cart->getItems();
+        $this->subtotal = $cart->calculateSubtotal();
+        
+        // Backlog Item 10: Apply Discount to Order
+        $this->discountAmount = $customer->calculateDiscount($this->subtotal);
+        
+        $discountedSubtotal = $this->subtotal - $this->discountAmount;
+        
+        // Backlog Item 11: Calculate VAT on discounted total
+        $this->vatAmount = $discountedSubtotal * self::VAT_RATE;
+        $this->finalTotal = $discountedSubtotal + $this->vatAmount;
+    }
+
+    /**
+     * Backlog Item 12: Generate Itemized Receipt Data
+     */
+    public function getReceiptDetails(): array {
+        return [
+            'customer_name'   => $this->customer->getName(),
+            'customer_type'   => $this->customer->getType(),
+            'items'           => $this->purchasedItems,
+            'subtotal'        => $this->subtotal,
+            'discount_amount' => $this->discountAmount,
+            'vat_amount'      => $this->vatAmount,
+            'final_total'     => $this->finalTotal
+        ];
+    }
+}
+
+
+// ============================================================================
+// 2. INITIALIZATION & SESSION MANAGEMENT (Backlog Item 15)
+// ============================================================================
+
+session_start();
+
+// Initialize Product Catalogue in Session if not set
+if (!isset($_SESSION['catalogue'])) {
+    $_SESSION['catalogue'] = [
+        1 => new Product(1, "Wireless Laptop Mouse", 25.00, 10),
+        2 => new Product(2, "Mechanical Keyboard", 85.50, 5),
+        3 => new Product(3, "27-inch HD Monitor", 199.99, 3),
+        4 => new Product(4, "USB-C Fast Charger", 15.00, 15)
+    ];
+}
+
+// Backlog Item 15: Store Cart object in $_SESSION
+if (!isset($_SESSION['cart'])) {
+    $_SESSION['cart'] = new Cart();
+}
+
+/** @var Cart $cart */
+$cart = $_SESSION['cart'];
+$catalogue = &$_SESSION['catalogue'];
+
+$errorMessage = "";
+$successMessage = "";
+$receiptData = null;
+
+// Demo Customer Initialization
+if (!isset($_SESSION['customer_type'])) {
+    $_SESSION['customer_type'] = 'VIP'; // Default selection
+}
+
+// Switch Customer Type for Testing Polymorphism
+if (isset($_POST['set_customer'])) {
+    $requestedCustomerType = $_POST['customer_type'] ?? 'Standard';
+    $allowedCustomerTypes = ['Standard', 'Regular', 'VIP'];
+    $_SESSION['customer_type'] = in_array($requestedCustomerType, $allowedCustomerTypes, true)
+        ? $requestedCustomerType
+        : 'Standard';
+}
+
+$customerName = "Jane Doe";
+switch ($_SESSION['customer_type']) {
+    case 'VIP':
+        $currentCustomer = new VIPCustomer($customerName);
+        break;
+    case 'Regular':
+        $currentCustomer = new RegularCustomer($customerName);
+        break;
+    default:
+        $currentCustomer = new Customer($customerName);
+        break;
+}
+
+
+// ============================================================================
+// 3. ACTION HANDLERS (POST REQUESTS)
+// ============================================================================
+
+// Handle Add to Cart
+if (isset($_POST['action']) && $_POST['action'] === 'add') {
+    $productId = (int)($_POST['product_id'] ?? 0);
+    $quantity = (int)($_POST['quantity'] ?? 0);
+
+    if (isset($catalogue[$productId])) {
+        $err = $cart->addItem($catalogue[$productId], $quantity);
+        if ($err) {
+            $errorMessage = $err;
+        } else {
+            $successMessage = "Added {$quantity} unit(s) of " . $catalogue[$productId]->getName() . " to cart.";
+        }
+    } else {
+        $errorMessage = "The selected product could not be found.";
+    }
+}
+
+// Handle Update Quantity
+if (isset($_POST['action']) && $_POST['action'] === 'update') {
+    $productId = (int)($_POST['product_id'] ?? 0);
+    $quantity = (int)($_POST['quantity'] ?? 0);
+
+    $err = $cart->updateQuantity($productId, $quantity);
+    if ($err) {
+        $errorMessage = $err;
+    } else {
+        $successMessage = "Cart updated successfully.";
+    }
+}
+
+// Handle Remove Item
+if (isset($_POST['action']) && $_POST['action'] === 'remove') {
+    $productId = (int)$_POST['product_id'];
+    $cart->removeItem($productId);
+    $successMessage = "Item removed from cart.";
+}
+
+// Handle Checkout & Order Processing (Backlog Items 9, 12, 13, 14)
+if (isset($_POST['action']) && $_POST['action'] === 'checkout') {
+    // Backlog Item 13: Prevent empty cart checkout
+    if ($cart->isEmpty()) {
+        $errorMessage = "Checkout failed: Your shopping cart is empty.";
+    } else {
+        // Backlog Item 9: Create Order Object
+        $order = new Order($currentCustomer, $cart);
+        $receiptData = $order->getReceiptDetails();
+
+        // Backlog Item 14: Reduce stock after confirmation
+        foreach ($cart->getItems() as $item) {
+            /** @var Product $product */
+            $product = $item['product'];
+            $qtyPurchased = $item['quantity'];
+            
+            // Reduce stock in session catalogue
+            $catalogue[$product->getId()]->reduceStock($qtyPurchased);
+        }
+
+        // Clear cart after checkout
+        $cart->clear();
+        $successMessage = "Order processed successfully! Thank you for your purchase.";
+    }
+}
+?>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Online Shop Application</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background-color: #f4f6f8; color: #333; }
+        h1, h2 { color: #2c3e50; }
+        .container { display: flex; gap: 20px; flex-wrap: wrap; }
+        .box { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); flex: 1; min-width: 320px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        th { background-color: #eef2f7; }
+        .alert-error { background-color: #f8d7da; color: #721c24; padding: 10px; border-radius: 4px; margin-bottom: 15px; }
+        .alert-success { background-color: #d4edda; color: #155724; padding: 10px; border-radius: 4px; margin-bottom: 15px; }
+        .btn { background: #28a745; color: white; border: none; padding: 6px 12px; cursor: pointer; border-radius: 4px; }
+        .btn-danger { background: #dc3545; }
+        .btn-blue { background: #007bff; }
+        .receipt { background: #fff3cd; border: 1px solid #ffeeba; padding: 15px; border-radius: 6px; }
+    </style>
+</head>
+<body>
+
+    <h1>Online Store Application</h1>
+
+    <!-- Display Status Messages -->
+    <?php if ($errorMessage): ?>
+        <div class="alert-error"><strong>Error:</strong> <?= htmlspecialchars($errorMessage) ?></div>
+    <?php endif; ?>
+    <?php if ($successMessage): ?>
+        <div class="alert-success"><?= htmlspecialchars($successMessage) ?></div>
+    <?php endif; ?>
+
+    <!-- Customer Profile / Polymorphism Selector -->
+    <div class="box" style="margin-bottom: 20px;">
+        <h2>Active Customer Profile</h2>
+        <form method="POST" style="display: flex; gap: 10px; align-items: center;">
+            <label>Customer Type (Demonstrates Polymorphism Discounts):</label>
+            <select name="customer_type">
+                <option value="Standard" <?= $_SESSION['customer_type'] === 'Standard' ? 'selected' : '' ?>>Standard (0% Discount)</option>
+                <option value="Regular" <?= $_SESSION['customer_type'] === 'Regular' ? 'selected' : '' ?>>Regular (5% Discount)</option>
+                <option value="VIP" <?= $_SESSION['customer_type'] === 'VIP' ? 'selected' : '' ?>>VIP (15% Discount)</option>
+            </select>
+            <button type="submit" name="set_customer" class="btn btn-blue">Switch Customer</button>
+        </form>
+        <p style="margin-top: 8px;"><strong>Current Active User:</strong> <?= $currentCustomer->getName() ?> (<em><?= $currentCustomer->getType() ?> Class</em>)</p>
+    </div>
+
+    <div class="container">
+        <!-- Backlog Item 1: Product Catalogue -->
+        <div class="box">
+            <h2>Product Catalogue</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Name</th>
+                        <th>Price</th>
+                        <th>Available Stock</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($catalogue as $product): ?>
+                        <tr>
+                            <td><?= $product->getId() ?></td>
+                            <td><?= htmlspecialchars($product->getName()) ?></td>
+                            <td>$<?= number_format($product->getPrice(), 2) ?></td>
+                            <td><?= $product->getStock() ?></td>
+                            <td>
+                                <!-- Backlog Item 2 & 3: Add to Cart with Quantity -->
+                                <form method="POST" style="display:flex; gap: 5px;">
+                                    <input type="hidden" name="action" value="add">
+                                    <input type="hidden" name="product_id" value="<?= $product->getId() ?>">
+                                    <input type="number" name="quantity" value="1" min="1" max="<?= $product->getStock() ?>" style="width: 50px;">
+                                    <button type="submit" class="btn" <?= $product->getStock() <= 0 ? 'disabled' : '' ?>>Add</button>
+                                </form>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Backlog Item 4: Shopping Cart Display -->
+        <div class="box">
+            <h2>Shopping Cart</h2>
+            <?php if ($cart->isEmpty()): ?>
+                <p>Your cart is empty.</p>
+            <?php else: ?>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Product</th>
+                            <th>Price</th>
+                            <th>Qty</th>
+                            <th>Total</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($cart->getItems() as $productId => $item): ?>
+                            <tr>
+                                <td><?= htmlspecialchars($item['product']->getName()) ?></td>
+                                <td>$<?= number_format($item['product']->getPrice(), 2) ?></td>
+                                <td>
+                                    <!-- Backlog Item 5: Update Cart Quantity -->
+                                    <form method="POST" style="display:inline-block;">
+                                        <input type="hidden" name="action" value="update">
+                                        <input type="hidden" name="product_id" value="<?= $productId ?>">
+                                        <input type="number" name="quantity" value="<?= $item['quantity'] ?>" min="1" style="width: 45px;">
+                                        <button type="submit" class="btn btn-blue" style="padding: 2px 5px;">Update</button>
+                                    </form>
+                                </td>
+                                <td>$<?= number_format($item['product']->getPrice() * $item['quantity'], 2) ?></td>
+                                <td>
+                                    <!-- Backlog Item 6: Remove Item -->
+                                    <form method="POST" style="display:inline-block;">
+                                        <input type="hidden" name="action" value="remove">
+                                        <input type="hidden" name="product_id" value="<?= $productId ?>">
+                                        <button type="submit" class="btn btn-danger" style="padding: 2px 5px;">X</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+
+                <!-- Backlog Item 7: Calculate Cart Total -->
+                <p style="text-align: right; font-size: 1.1em;"><strong>Subtotal: $<?= number_format($cart->calculateSubtotal(), 2) ?></strong></p>
+
+                <!-- Backlog Item 9 & 12: Checkout -->
+                <form method="POST" style="text-align: right; margin-top: 15px;">
+                    <input type="hidden" name="action" value="checkout">
+                    <button type="submit" class="btn" style="font-size: 1.1em; padding: 10px 20px;">Proceed to Checkout</button>
+                </form>
+            <?php endif; ?>
+        </div>
+    </div>
+
+    <!-- Backlog Item 12: Receipt Display -->
+    <?php if ($receiptData): ?>
+        <div class="box receipt" style="margin-top: 20px;">
+            <h2>Checkout Receipt</h2>
+            <p><strong>Customer Name:</strong> <?= htmlspecialchars($receiptData['customer_name']) ?></p>
+            <p><strong>Customer Account Type:</strong> <?= htmlspecialchars($receiptData['customer_type']) ?></p>
+            <hr>
+            <h3>Itemized Order Breakdown</h3>
+            <ul>
+                <?php foreach ($receiptData['items'] as $item): ?>
+                    <li>
+                        <?= htmlspecialchars($item['product']->getName()) ?> — 
+                        <?= $item['quantity'] ?> x $<?= number_format($item['product']->getPrice(), 2) ?> = 
+                        <strong>$<?= number_format($item['product']->getPrice() * $item['quantity'], 2) ?></strong>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+            <hr>
+            <p>Subtotal: $<?= number_format($receiptData['subtotal'], 2) ?></p>
+            <p>Discount Applied (<?= $receiptData['customer_type'] ?>): -$<?= number_format($receiptData['discount_amount'], 2) ?></p>
+            <p>VAT (<?= Order::VAT_RATE * 100 ?>%): +$<?= number_format($receiptData['vat_amount'], 2) ?></p>
+            <h3>Final Total Payable: $<?= number_format($receiptData['final_total'], 2) ?></h3>
+        </div>
+    <?php endif; ?>
+
+</body>
+</html>
